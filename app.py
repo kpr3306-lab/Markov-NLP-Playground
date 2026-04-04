@@ -1,7 +1,7 @@
 import streamlit as st
 from utils.style import load_css
 
-st.set_page_config(page_title="Markov NLP Playground", page_icon="🧠", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Markov NLP Playground", page_icon="🧠", layout="wide")
 st.markdown(load_css(), unsafe_allow_html=True)
 
 with st.sidebar:
@@ -101,10 +101,10 @@ modules2 = [
      "pages/6_Visualizations.py"),
     ("🏷️","POS Tagger",
      "Tag every word with its grammatical role using NLTK.",
-     "pages/8_POS_Tagger.py"),
+     "pages/7_POS_Tagger.py"),
     ("📘","About & References",
      "Theory, tech stack, algorithms, and academic references.",
-     "pages/7_About_Project.py"),
+     "pages/8_About_Project.py"),
 ]
 
 cols2 = st.columns(4, gap="medium")
