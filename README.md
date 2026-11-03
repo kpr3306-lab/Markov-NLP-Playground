@@ -2,73 +2,54 @@
 
 **B.Tech · Data Science · Stochastic Processes & Applications**
 
-An interactive Streamlit app demonstrating Markov Chain applications in NLP.
+An interactive Streamlit app that treats language as a random walk: every word is a
+state, and every next word is a probabilistic transition learned from a corpus.
 
-## 🚀 Run Locally
+![Home page: live Markov web with a walker sampling the chain](img1.png)
+
+## 🚀 Run locally
 
 ```bash
-# 1. Clone / unzip the project
-cd markov-nlp-playground
-
-# 2. Install dependencies
 pip install -r requirements.txt
-
-# 3. (Optional but recommended) Download NLTK data for best POS accuracy
-python -c "import nltk; nltk.download('averaged_perceptron_tagger'); nltk.download('punkt')"
-
-# 4. Run
-streamlit run app.py
+streamlit run app.py          # → http://localhost:8501
+python tests/test_markov_chain.py   # model unit tests
 ```
 
-Open **http://localhost:8501** in your browser.
+NLTK data for the POS tagger downloads automatically on first use. When you're
+offline, the tagger falls back to a rule-based one.
 
-## 📦 Pages
+## ✨ What's inside
 
-| Page | Description |
-|------|-------------|
-| 🏠 Home | Module cards — click any to navigate |
-| 📂 Training Dataset | Edit corpus, view word/bigram stats |
-| ✍️ Text Generator | Markov chain text generation with seed pills |
-| 🔮 Next Word Prediction | P(w′\|w) bar chart, pie chart, full table |
-| 📊 Sentence Probability | Per-bigram breakdown + sentence ranking |
-| 📈 Transition Matrix | Interactive heatmap + row-sum validation |
-| 🌐 Visualizations | Word graph, state simulator, stationary distribution |
-| 🏷️ POS Tagger | NLTK / rule-based part-of-speech tagging |
-| 📘 About & References | Theory, tech stack, 10 academic references |
+| Page | Highlights |
+|------|------------|
+| 🏠 Home | **Live Markov web**: a force-directed graph with flowing probability particles and a walker that samples the chain in real time |
+| 📂 Training Data | Edit or upload a corpus · word / bigram frequency · Zipf's-law plot |
+| ✍️ Text Generator | Bigram / trigram / 4-gram chains · temperature sampling · replays the generated walk on the live web |
+| ⌨️ Next Word Prediction | Predictive keyboard · entropy of P(w′\|w) · two-step continuation sunburst |
+| 📊 Sentence Probability | Probability-coloured transition chain · Laplace smoothing · log P · perplexity ranking |
+| 🧮 Transition Matrix | Interactive heatmap · row-sum (stochasticity) check |
+| 🕸️ Visualizations | Live web · static Plotly graph · random-walk simulator · stationary distribution π and its convergence |
+| 🏷️ POS Tagger | NLTK perceptron tagger with a rule-based fallback |
+| 📘 About | Theory, algorithms, tech stack, references |
 
 ## 📂 Structure
 
 ```
-markov-nlp-playground/
-├── app.py
-├── requirements.txt
-├── data/
-│   ├── default_corpus.txt          ← Small default corpus
-│   └── nlp_training_corpus.txt     ← Large NLP corpus (1460 words)
-├── models/
-│   └── markov_chain.py             ← MarkovChain class
-├── pages/
-│   ├── 1_Training_Data.py
-│   ├── 2_Text_Generator.py
-│   ├── 3_Next_Word_Prediction.py
-│   ├── 4_Sentence_Probability.py
-│   ├── 5_Transition_Matrix.py
-│   ├── 6_Visualizations.py
-│   ├── 7_About_Project.py
-│   └── 8_POS_Tagger.py
-├── utils/
-│   ├── style.py
-│   ├── graph_utils.py
-│   └── pos_tagger.py
-└── .streamlit/
-    └── config.toml
+app.py                  ← router (st.navigation) + global CSS
+assets/logo.svg
+data/default_corpus.txt
+models/markov_chain.py  ← n-th order MarkovChain
+pages/0_Home.py … 8_About_Project.py
+tests/test_markov_chain.py
+utils/
+  state.py              ← shared corpus + cached models
+  style.py              ← CSS, Plotly theme, page helpers
+  live_graph.py         ← animated canvas graph
+  graph_utils.py        ← static Plotly graph
+  pos_tagger.py
+.streamlit/config.toml  ← dark theme
 ```
 
-## ☁️ Deploy on Streamlit Cloud
+## ☁️ Deploy
 
-```bash
-git init && git add . && git commit -m "Initial commit"
-git remote add origin https://github.com/YOUR_USERNAME/markov-nlp-playground.git
-git push -u origin main
-```
-Then go to **share.streamlit.io** → New App → select repo → `app.py` → Deploy.
+Push to GitHub, then go to **share.streamlit.io** → New App → select the repo → `app.py` → Deploy.

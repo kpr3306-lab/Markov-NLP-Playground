@@ -1,145 +1,105 @@
+import html
+import math
 import streamlit as st
-from models.markov_chain import MarkovChain
-from utils.style import load_css
-import plotly.graph_objects as go
 import pandas as pd
+import plotly.graph_objects as go
+from models.markov_chain import tokenize
+from utils.state import get_model
+from utils.style import hero, label, chart, footer, SEQ
 
-st.set_page_config(page_title="Next Word Prediction · Markov NLP", page_icon="🔮", layout="wide")
-st.markdown(load_css(), unsafe_allow_html=True)
+hero("⌨️", "Next Word Prediction",
+     "A predictive keyboard powered only by P(w′ | w). Tap suggestions to build a sentence, "
+     "and inspect the full distribution behind each one.")
 
-if "training_text" not in st.session_state:
-    with open("data/default_corpus.txt") as f:
-        st.session_state.training_text = f.read()
+model = get_model()
+st.session_state.setdefault("kb_text", "the")
 
-st.markdown("""
-<div class="hero-box">
-  <p class="page-title">🔮 Next Word Prediction</p>
-  <p class="page-subtitle">
-    Enter any word from the corpus and see the full probability distribution over
-    all possible successor words — P(w′ | w) from the bigram model.
-  </p>
-</div>
-""", unsafe_allow_html=True)
 
-text = st.session_state.training_text
-model = MarkovChain()
-model.train(text)
-all_words = sorted(set(text.lower().split()))
+def append(word):
+    st.session_state.kb_text = f"{st.session_state.kb_text.rstrip()} {word}".strip()
 
-col_in, col_pick = st.columns([2, 1], gap="medium")
 
-with col_in:
-    st.markdown('<span class="section-label">INPUT WORD</span>', unsafe_allow_html=True)
-    word = st.text_input("Enter a word", value="the", label_visibility="collapsed",
-                         placeholder="e.g. the, cat, dog…")
-    predict_btn = st.button("🔮 Predict Next Word", use_container_width=True)
+def autocomplete(n):
+    toks = tokenize(st.session_state.kb_text)
+    if toks and toks[-1] in model.transitions:
+        append(" ".join(model.generate(toks[-1], n + 1).split()[1:]))
 
-with col_pick:
-    st.markdown('<span class="section-label">CHOOSE FROM VOCABULARY</span>', unsafe_allow_html=True)
-    selected = st.selectbox("Vocabulary", ["— select —"] + all_words,
-                            label_visibility="collapsed")
-    if selected != "— select —":
-        word = selected
 
-if predict_btn or selected != "— select —":
+st.markdown("""<style>
+.st-key-suggest button{background:#1a2235!important;color:#E2E8F0!important;border:1px solid rgba(0,245,212,.25)!important;
+  font-family:'Space Mono',monospace!important;font-weight:400!important;}
+.st-key-suggest button:hover{border-color:#00F5D4!important;color:#00F5D4!important;}
+</style>""", unsafe_allow_html=True)
+
+label("Type a phrase")
+with st.container(border=True):
+    st.text_input("phrase", key="kb_text", label_visibility="collapsed", placeholder="start typing…")
+    toks = tokenize(st.session_state.kb_text)
+    word = toks[-1] if toks else ""
     probs = model.next_word(word)
-    if not probs:
-        st.error(f'⚠️ "{word}" has no outgoing transitions in this corpus. '
-                 f'It may appear only at the very end of a sentence, or not at all.')
-    else:
-        sorted_probs = sorted(probs.items(), key=lambda x: -x[1])
+    ranked = sorted(probs.items(), key=lambda x: -x[1])
 
-        m1, m2, m3 = st.columns(3)
-        m1.metric("Input Word",       f'"{word}"')
-        m2.metric("Possible Successors", len(sorted_probs))
-        m3.metric("Top Prediction",   f'"{sorted_probs[0][0]}"')
+    with st.container(key="suggest", horizontal=True):
+        for w, p in ranked[:3]:
+            st.button(f"{w}  ·  {p:.0%}", key=f"sg_{w}", on_click=append, args=(w,))
+        st.button("✨ +5 words", on_click=autocomplete, args=(5,), disabled=not ranked)
+        st.button("⌫ Clear", on_click=lambda: st.session_state.update(kb_text=""))
+    if word and not ranked:
+        st.caption(f'"{html.escape(word)}" has no observed successors, so the chain is stuck. Try a different word.')
 
-        tab1, tab2, tab3 = st.tabs(
-            ["  📊 Bar Chart  ", "  🥧 Pie Chart  ", "  📋 Full Table  "])
+if ranked:
+    entropy = -sum(p * math.log2(p) for _, p in ranked)
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Current state", f'"{word}"')
+    m2.metric("Possible successors", len(ranked))
+    m3.metric("Top prediction", f'"{ranked[0][0]}"', f"{ranked[0][1]:.0%}", delta_color="off")
+    m4.metric("Entropy", f"{entropy:.2f} bits",
+              help="H = −Σ p·log₂p. 0 bits means the next word is certain; "
+                   "log₂(n) bits means all n successors are equally likely.")
 
-        with tab1:
-            top_n = min(len(sorted_probs), 15)
-            display = sorted_probs[:top_n]
-            fig = go.Figure(go.Bar(
-                x=[p for _, p in display],
-                y=[w for w, _ in display],
-                orientation="h",
-                marker=dict(
-                    color=[p for _, p in display],
-                    colorscale=[[0, "#1a2235"], [0.3, "#7B61FF"], [1.0, "#00F5D4"]],
-                    showscale=True,
-                    colorbar=dict(
-                        tickfont=dict(color="#94A3B8", size=9),
-                        title=dict(text="P", font=dict(color="#00F5D4", size=10)),
-                        thickness=12,
-                    ),
-                ),
-                text=[f"{p:.4f}" for _, p in display],
-                textposition="outside",
-                textfont=dict(color="#94A3B8", size=9),
-                hovertemplate=f"<b>%{{y}}</b><br>P(· | '{word}') = <b>%{{x:.5f}}</b><extra></extra>",
-            ))
-            fig.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                font=dict(family="Space Mono, monospace", color="#E2E8F0", size=10),
-                title=dict(text=f"P(w | '{word}') — top {top_n}",
-                           font=dict(color="#00F5D4", size=12)),
-                xaxis=dict(title="Probability", gridcolor="rgba(255,255,255,.04)",
-                           tickfont=dict(size=9)),
-                yaxis=dict(gridcolor="rgba(0,0,0,0)", tickfont=dict(size=10)),
-                margin=dict(l=10, r=90, t=45, b=10),
-                height=max(280, top_n * 28 + 60),
-            )
-            st.plotly_chart(fig, use_container_width=True)
+    tab1, tab2, tab3 = st.tabs(["📊 Distribution", "🌀 Two-step cascade", "📋 Full table"])
 
-        with tab2:
-            top8 = sorted_probs[:8]
-            colors = ["#00F5D4","#7B61FF","#FF6B9D","#FBBF24",
-                      "#60A5FA","#34D399","#F97316","#A78BFA"]
-            fig2 = go.Figure(go.Pie(
-                labels=[w for w, _ in top8],
-                values=[p for _, p in top8],
-                marker=dict(colors=colors[:len(top8)],
-                            line=dict(color="#0A0E1A", width=2)),
-                textfont=dict(size=11, family="Space Mono"),
-                hole=0.42,
-                hovertemplate="<b>%{label}</b><br>P = %{value:.4f} (%{percent})<extra></extra>",
-            ))
-            fig2.update_layout(
-                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                font=dict(family="Space Mono, monospace", color="#E2E8F0", size=10),
-                legend=dict(font=dict(size=10, color="#9CA3AF"), bgcolor="rgba(0,0,0,0)"),
-                annotations=[dict(text=f'"{word}"', x=0.5, y=0.5,
-                                  font=dict(size=13, color="#00F5D4"), showarrow=False)],
-                margin=dict(l=10, r=10, t=20, b=10), height=360,
-            )
-            st.plotly_chart(fig2, use_container_width=True)
+    with tab1:
+        top = ranked[:15][::-1]
+        fig = go.Figure(go.Bar(x=[p for _, p in top], y=[w for w, _ in top], orientation="h",
+                               marker=dict(color=[p for _, p in top], colorscale=SEQ),
+                               text=[f"{p:.3f}" for _, p in top], textposition="outside",
+                               hovertemplate=f"<b>%{{y}}</b><br>P(· | {html.escape(word)}) = %{{x:.4f}}<extra></extra>"))
+        fig.update_layout(height=max(240, len(top) * 26 + 50), margin=dict(r=50),
+                          xaxis=dict(title="Probability", range=[0, ranked[0][1] * 1.18]))
+        chart(fig)
 
-        with tab3:
-            df = pd.DataFrame(sorted_probs, columns=["Next Word", "Probability"])
-            df.index = df.index + 1
-            df["Probability"] = df["Probability"].apply(lambda x: f"{x:.6f}")
-            st.dataframe(df, use_container_width=True, height=min(400, len(df)*35+60))
+    with tab2:
+        # Ring 1: P(w1 | word). Ring 2: joint P(w1, w2 | word) = P(w1 | word) · P(w2 | w1)
+        ids, labels, parents, values = [word], [word], [""], [sum(p for _, p in ranked[:6])]
+        for w1, p1 in ranked[:6]:
+            ids.append(w1); labels.append(w1); parents.append(word); values.append(p1)
+            for w2, p2 in sorted(model.next_word(w1).items(), key=lambda x: -x[1])[:5]:
+                ids.append(f"{w1}/{w2}"); labels.append(w2); parents.append(w1); values.append(p1 * p2)
+        fig2 = go.Figure(go.Sunburst(ids=ids, labels=labels, parents=parents, values=values,
+                                     branchvalues="total", insidetextorientation="radial",
+                                     marker=dict(colors=values, colorscale=SEQ, line=dict(color="#0A0E1A", width=1.5)),
+                                     hovertemplate="<b>%{label}</b><br>P = %{value:.4f}<extra></extra>"))
+        fig2.update_layout(height=460, margin=dict(t=10, b=10))
+        chart(fig2)
+        st.caption("Inner ring: the next word. Outer ring: the word after that. Each wedge's area is the joint probability "
+                   "of that two-word continuation, which is the Markov chain's two-step transition P².")
 
-        top_word, top_prob = sorted_probs[0]
-        st.markdown(f"""
-        <div class="result-box">
-          After <b>"{word}"</b>, the most likely next word is
-          <b style="color:#00F5D4;">"{top_word}"</b> with probability
-          <b style="color:#A78BFA;">{top_prob:.4f}</b>
-          ({top_prob*100:.1f}% of all transitions from "{word}").
-        </div>""", unsafe_allow_html=True)
+    with tab3:
+        df = pd.DataFrame(ranked, columns=["Next word", "Probability"])
+        df.index += 1
+        st.dataframe(df, width="stretch", height=min(400, len(df) * 35 + 40),
+                     column_config={"Probability": st.column_config.ProgressColumn(
+                         format="%.4f", min_value=0, max_value=1)})
 
 with st.expander("📖 Formula"):
     st.markdown("""
-**Bigram probability:**
 ```
 P(wₙ | wₙ₋₁) = C(wₙ₋₁, wₙ) / C(wₙ₋₁)
 ```
-- `C(wₙ₋₁, wₙ)` = number of times `wₙ` appeared right after `wₙ₋₁` in the corpus
-- `C(wₙ₋₁)` = total times `wₙ₋₁` appeared as a non-final word
-- The result is a probability distribution — all values sum to **1.0**
+- `C(wₙ₋₁, wₙ)`: how many times `wₙ` directly followed `wₙ₋₁` in the corpus
+- `C(wₙ₋₁)`: how many times `wₙ₋₁` was followed by anything
+- The values form a probability distribution that sums to **1.0**
 """)
 
-st.markdown("""<div class="footer">🔮 Next Word Prediction &nbsp;·&nbsp; Markov NLP Playground<br>
-<span>P(wₙ | wₙ₋₁) = C(wₙ₋₁, wₙ) / C(wₙ₋₁)</span></div>""", unsafe_allow_html=True)
+footer("⌨️ Next Word Prediction", "P(wₙ | wₙ₋₁) = C(wₙ₋₁, wₙ) / C(wₙ₋₁)")

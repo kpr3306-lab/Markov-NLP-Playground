@@ -1,145 +1,93 @@
 import streamlit as st
-from utils.style import load_css
 from collections import Counter
 import plotly.graph_objects as go
+from models.markov_chain import tokenize
+from utils.state import corpus, default_corpus
+from utils.style import hero, label, chart, footer, SEQ
 
-st.set_page_config(page_title="Training Data · Markov NLP", page_icon="📂", layout="wide")
-st.markdown(load_css(), unsafe_allow_html=True)
-
-if "training_text" not in st.session_state:
-    with open("data/default_corpus.txt") as f:
-        st.session_state.training_text = f.read()
-
-st.markdown("""
-<div class="hero-box">
-  <p class="page-title">📂 Training Dataset</p>
-  <p class="page-subtitle">Edit the corpus here and click <b>Save &amp; Retrain</b> to commit.
-  All modules automatically use the updated text.</p>
-</div>
-""", unsafe_allow_html=True)
+hero("📂", "Training Dataset",
+     "Edit the corpus and click <b>Save &amp; Retrain</b>. Every module learns from this text.")
 
 col_edit, col_info = st.columns([3, 1], gap="medium")
 
 with col_edit:
-    st.markdown('<span class="section-label">CORPUS EDITOR</span>', unsafe_allow_html=True)
-
-    # ── KEY FIX ────────────────────────────────────────────────────────────────
-    # Do NOT give this text_area a key.
-    # Without a key, value=session_state.training_text is authoritative on every
-    # rerun — so Reset (which updates training_text + reruns) works correctly,
-    # and Save reads the edited content via the return value of st.text_area().
-    edited_text = st.text_area(
-        "corpus_editor",
-        value=st.session_state.training_text,
-        height=320,
-        label_visibility="collapsed",
-    )
-
-    bcol1, bcol2, bcol3 = st.columns([2, 2, 1])
-
-    with bcol1:
-        if st.button("💾 Save & Retrain", use_container_width=True):
-            st.session_state.training_text = edited_text
-            st.success("✅ Corpus saved — all modules now use the updated text.")
-
-    with bcol2:
-        if st.button("↺ Reset to Default", use_container_width=True):
-            with open("data/default_corpus.txt") as f:
-                st.session_state.training_text = f.read()
-            # No rerun needed — no key means value= is picked up automatically
-            st.info("🔄 Reset to default corpus.")
-            st.rerun()
-
-    with bcol3:
-        st.download_button(
-            "⬇ Export",
-            data=st.session_state.training_text,
-            file_name="corpus.txt",
-            mime="text/plain",
-            use_container_width=True,
-        )
+    label("Corpus editor")
+    # No key on purpose: value= stays authoritative, so Reset/Upload show up immediately
+    edited_text = st.text_area("corpus_editor", value=corpus(), height=320, label_visibility="collapsed")
+    b1, b2, b3 = st.columns([2, 2, 1])
+    if b1.button("💾 Save & Retrain", width="stretch", type="primary"):
+        st.session_state.training_text = edited_text
+        st.toast("Corpus saved. All modules now use the updated text.", icon="✅")
+        st.rerun()
+    if b2.button("↺ Reset to Default", width="stretch"):
+        st.session_state.training_text = default_corpus()
+        st.toast("Reset to the default corpus.", icon="🔄")
+        st.rerun()
+    b3.download_button("⬇ Export", data=corpus(), file_name="corpus.txt", mime="text/plain", width="stretch")
 
 with col_info:
-    st.markdown('<span class="section-label">TIPS</span>', unsafe_allow_html=True)
+    label("Tips")
     st.markdown("""
-    <div style="background:#111827;border:1px solid rgba(0,245,212,.1);
-                border-radius:12px;padding:1rem;font-size:.77rem;color:#6B7280;line-height:1.85;">
+    <div class="card" style="font-size:.77rem;color:#94A3B8;line-height:1.85;">
       <div style="color:#00F5D4;font-weight:700;margin-bottom:.4rem;">✏️ Good corpus tips</div>
-      • One sentence per line<br>
-      • Repeat common words often<br>
       • More text → richer transitions<br>
-      • Text is auto-lowercased<br><br>
+      • Repetition creates strong edges<br>
+      • Case and punctuation are ignored<br><br>
       <div style="color:#A78BFA;font-weight:700;margin-bottom:.4rem;">📤 Upload a .txt file</div>
-      Load a corpus directly from your device below.
-    </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown("<br>", unsafe_allow_html=True)
-    uploaded = st.file_uploader("Upload .txt corpus", type=["txt"],
-                                label_visibility="collapsed")
-    if uploaded is not None:
-        content = uploaded.read().decode("utf-8")
-        st.session_state.training_text = content
-        st.success(f"✅ Loaded {len(content.split())} words from '{uploaded.name}'")
+      Replace the corpus with a file from your device.
+    </div>""", unsafe_allow_html=True)
+    uploaded = st.file_uploader("Upload .txt corpus", type=["txt"], label_visibility="collapsed")
+    # The uploader keeps its file across reruns: only load each file once, or rerun loops forever
+    if uploaded is not None and st.session_state.get("_uploaded_id") != uploaded.file_id:
+        st.session_state._uploaded_id = uploaded.file_id
+        st.session_state.training_text = uploaded.read().decode("utf-8", errors="replace")
+        st.toast(f"Loaded {len(tokenize(st.session_state.training_text)):,} words from '{uploaded.name}'", icon="✅")
         st.rerun()
 
-# ── Stats always from saved corpus ────────────────────────────────────────────
+# ── Stats from the saved corpus ────────────────────────────────────────────────
 st.markdown("<br>", unsafe_allow_html=True)
-st.markdown('<span class="section-label">CORPUS STATISTICS</span>', unsafe_allow_html=True)
-
-saved = st.session_state.training_text
-words = saved.lower().split()
-sentences = [s.strip() for s in saved.strip().splitlines() if s.strip()]
-bigrams = [(words[i], words[i+1]) for i in range(len(words)-1)]
+label("Corpus statistics")
+saved = corpus()
+words = tokenize(saved)
+bigrams = list(zip(words, words[1:]))
+sentences = [s for s in saved.replace("!", ".").replace("?", ".").split(".") if s.strip()]
 
 m1, m2, m3, m4 = st.columns(4)
-m1.metric("Total Words",    f"{len(words):,}")
-m2.metric("Unique Words",   f"{len(set(words)):,}")
-m3.metric("Sentences",      f"{len(sentences):,}")
+m1.metric("Total Words", f"{len(words):,}")
+m2.metric("Unique Words", f"{len(set(words)):,}")
+m3.metric("Sentences", f"{len(sentences):,}")
 m4.metric("Unique Bigrams", f"{len(set(bigrams)):,}")
 
-st.markdown("<br>", unsafe_allow_html=True)
-tab1, tab2 = st.tabs(["  📊 Word Frequency  ", "  🔗 Top Bigrams  "])
+tab1, tab2, tab3 = st.tabs(["📊 Word Frequency", "🔗 Top Bigrams", "📉 Zipf's Law"])
+freq = Counter(words)
 
 with tab1:
-    freq = Counter(words)
-    top_words = freq.most_common(15)
-    fig = go.Figure(go.Bar(
-        x=[w for w,_ in top_words], y=[c for _,c in top_words],
-        marker=dict(color=[c for _,c in top_words],
-                    colorscale=[[0,"#1a2235"],[0.4,"#7B61FF"],[1,"#00F5D4"]],
-                    showscale=False, line=dict(color="rgba(0,0,0,0)")),
-        text=[str(c) for _,c in top_words], textposition="outside",
-        textfont=dict(color="#94A3B8", size=10),
-        hovertemplate="<b>%{x}</b><br>Count: %{y}<extra></extra>",
-    ))
-    fig.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                      font=dict(family="Space Mono, monospace", color="#E2E8F0", size=10),
-                      xaxis=dict(gridcolor="rgba(255,255,255,.04)"),
-                      yaxis=dict(title="Count", gridcolor="rgba(255,255,255,.05)"),
-                      margin=dict(l=10,r=10,t=20,b=10), height=300)
-    st.plotly_chart(fig, use_container_width=True)
+    top = freq.most_common(20)
+    fig = go.Figure(go.Bar(x=[w for w, _ in top], y=[c for _, c in top],
+                           marker=dict(color=[c for _, c in top], colorscale=SEQ),
+                           text=[c for _, c in top], textposition="outside",
+                           hovertemplate="<b>%{x}</b><br>Count: %{y}<extra></extra>"))
+    fig.update_layout(yaxis_title="Count", height=320)
+    chart(fig)
 
 with tab2:
-    bigram_freq = Counter(bigrams)
-    top_bg = bigram_freq.most_common(12)
-    fig2 = go.Figure(go.Bar(
-        x=[c for _,c in top_bg], y=[f"{a} → {b}" for (a,b),_ in top_bg],
-        orientation="h",
-        marker=dict(color=[c for _,c in top_bg],
-                    colorscale=[[0,"#1a2235"],[0.5,"#7B61FF"],[1,"#00F5D4"]],
-                    showscale=False),
-        text=[str(c) for _,c in top_bg], textposition="outside",
-        textfont=dict(color="#94A3B8", size=9),
-        hovertemplate="<b>%{y}</b><br>Count: %{x}<extra></extra>",
-    ))
-    fig2.update_layout(paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
-                       font=dict(family="Space Mono, monospace", color="#E2E8F0", size=10),
-                       xaxis=dict(title="Count", gridcolor="rgba(255,255,255,.04)"),
-                       yaxis=dict(gridcolor="rgba(0,0,0,0)", tickfont=dict(size=9)),
-                       margin=dict(l=10,r=60,t=20,b=10), height=340)
-    st.plotly_chart(fig2, use_container_width=True)
+    top_bg = Counter(bigrams).most_common(12)[::-1]
+    fig2 = go.Figure(go.Bar(x=[c for _, c in top_bg], y=[f"{a} → {b}" for (a, b), _ in top_bg],
+                            orientation="h", marker=dict(color=[c for _, c in top_bg], colorscale=SEQ),
+                            text=[c for _, c in top_bg], textposition="outside",
+                            hovertemplate="<b>%{y}</b><br>Count: %{x}<extra></extra>"))
+    fig2.update_layout(xaxis_title="Count", height=360, margin=dict(r=40))
+    chart(fig2)
 
-st.markdown("""<div class="footer">📂 Training Dataset &nbsp;·&nbsp; Markov NLP Playground<br>
-<span>Save &amp; Retrain → all modules update automatically</span></div>""",
-unsafe_allow_html=True)
+with tab3:
+    counts = sorted(freq.values(), reverse=True)
+    fig3 = go.Figure(go.Scatter(x=list(range(1, len(counts) + 1)), y=counts, mode="markers",
+                                marker=dict(size=5, color="#A78BFA", opacity=.75),
+                                hovertemplate="Rank %{x}<br>Count %{y}<extra></extra>"))
+    fig3.update_layout(xaxis=dict(type="log", title="Rank (log)"), yaxis=dict(type="log", title="Frequency (log)"),
+                       height=320)
+    chart(fig3)
+    st.caption("Natural language roughly follows Zipf's law: frequency ∝ 1 / rank, a straight line on log–log axes. "
+               "That long tail is why most words have only one or two observed successors.")
+
+footer("📂 Training Dataset", "Save &amp; Retrain → all modules update automatically")

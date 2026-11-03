@@ -1,11 +1,9 @@
 import streamlit as st
-from utils.style import load_css
-from utils.pos_tagger import pos_tag, get_tag_color, get_tag_description, get_tag_category, TAG_INFO
+from utils.style import chart
+from utils.pos_tagger import pos_tag, tagger_name, get_tag_color, get_tag_description, get_tag_category, TAG_INFO
 from collections import Counter
 import plotly.graph_objects as go
 
-st.set_page_config(page_title="POS Tagger · Markov NLP", page_icon="🏷️", layout="wide")
-st.markdown(load_css(), unsafe_allow_html=True)
 
 st.markdown("""
 <div class="hero-box">
@@ -77,7 +75,7 @@ if sentence.strip():
 
     # ── Tagged tokens display ──────────────────────────────────────────────────
     st.markdown("<br>", unsafe_allow_html=True)
-    st.markdown('<span class="section-label">TAGGED OUTPUT</span>', unsafe_allow_html=True)
+    st.markdown(f'<span class="section-label">TAGGED OUTPUT · {tagger_name().upper()}</span>', unsafe_allow_html=True)
 
     tagged_html = (
         '<div style="display:flex;flex-wrap:wrap;gap:14px;padding:1.4rem;'
@@ -137,7 +135,7 @@ if sentence.strip():
             margin=dict(l=10,r=50,t=20,b=10),
             height=max(260, len(sorted_tags)*30+60),
         )
-        st.plotly_chart(fig_bar, use_container_width=True)
+        chart(fig_bar)
 
     with tab2:
         rows_html = """
@@ -184,7 +182,7 @@ if sentence.strip():
             legend=dict(font=dict(size=10,color="#9CA3AF"),bgcolor="rgba(0,0,0,0)"),
             margin=dict(l=10,r=10,t=20,b=10), height=320,
         )
-        st.plotly_chart(fig_pie, use_container_width=True)
+        chart(fig_pie)
 
 with st.expander("📖 About POS Tagging & Penn Treebank Tags"):
     st.markdown("""

@@ -1,16 +1,13 @@
+import random
 import streamlit as st
-from models.markov_chain import MarkovChain
-from utils.style import load_css
+from models.markov_chain import tokenize
+from utils.state import corpus, get_model
+from utils.style import chart
 from utils.graph_utils import draw_interactive_graph
+from utils.live_graph import live_graph
 import plotly.graph_objects as go
 import numpy as np
 
-st.set_page_config(page_title="Visualizations · Markov NLP", page_icon="🌐", layout="wide")
-st.markdown(load_css(), unsafe_allow_html=True)
-
-if "training_text" not in st.session_state:
-    with open("data/default_corpus.txt") as f:
-        st.session_state.training_text = f.read()
 
 st.markdown("""
 <div class="hero-box">
@@ -22,13 +19,21 @@ st.markdown("""
 </div>
 """, unsafe_allow_html=True)
 
-text = st.session_state.training_text
-model = MarkovChain()
-model.train(text)
-unique_words = len(set(text.lower().split()))
+text = corpus()
+model = get_model()
+unique_words = len(model.vocab)
 
-tab1, tab2, tab3 = st.tabs(
-    ["  🌐 Word Graph  ", "  🎲 State Simulator  ", "  📈 Stationary Distribution  "])
+tab0, tab1, tab2, tab3 = st.tabs(
+    ["  🕸️ Live Web  ", "  🌐 Word Graph  ", "  🎲 State Simulator  ", "  📈 Stationary Distribution  "])
+
+# ── TAB 0: Live animated web ───────────────────────────────────────────────────
+with tab0:
+    lc1, lc2 = st.columns([3, 1])
+    live_n = lc1.slider("Nodes in the web", min(10, unique_words - 1), min(120, unique_words), min(45, unique_words), key="live_n")
+    live_walk = lc2.toggle("Random walker", value=True)
+    live_graph(model, top_n=live_n, height=600, walker=live_walk)
+    st.caption("Node size = how often the word occurs · particle speed and edge glow = P(w′|w) · "
+               "teal edges leave the hovered word, pink edges enter it · dashed pink = teleport from a dead end.")
 
 # ── TAB 1: Word Graph ──────────────────────────────────────────────────────────
 with tab1:
@@ -78,7 +83,7 @@ with tab1:
     with st.spinner("Rendering graph…"):
         fig = draw_interactive_graph(model.transitions, top_n=top_n,
                                      show_all=show_all, colorscale_name=colorscale)
-    st.plotly_chart(fig, use_container_width=True)
+    chart(fig)
     st.caption("Hover over nodes to see degree info. Edge thickness = transition frequency. "
                "Teal nodes have more outgoing transitions.")
 
@@ -101,11 +106,13 @@ with tab2:
     with col_s1:
         start_state = st.selectbox("Start word", all_words_list)
         n_steps = st.slider("Steps", 10, 500, 100, 10)
-        sim_seed = st.number_input("Random seed", value=42, min_value=0, max_value=9999)
-        run_sim = st.button("▶ Run Simulation", use_container_width=True)
+        st.session_state.setdefault("sim_seed", 42)
+        sim_seed = st.number_input("Random seed", min_value=0, max_value=9999, key="sim_seed")
+        # The walk re-runs on every change; this button just draws a fresh seed
+        st.button("🎲 New random walk", width="stretch",
+                  on_click=lambda: st.session_state.update(sim_seed=random.randint(0, 9999)))
 
-    if run_sim or True:
-        import random
+    if all_words_list:
         random.seed(int(sim_seed))
         path = [start_state]
         current = start_state
@@ -139,7 +146,7 @@ with tab2:
                 margin=dict(l=10, r=10, t=20, b=30), height=300,
                 title=dict(text="State Trajectory", font=dict(color="#00F5D4", size=12)),
             )
-            st.plotly_chart(fig_traj, use_container_width=True)
+            chart(fig_traj)
 
         # Empirical visit frequency
         from collections import Counter as Cnt
@@ -169,7 +176,7 @@ with tab2:
             yaxis=dict(gridcolor="rgba(0,0,0,0)", tickfont=dict(size=9)),
             margin=dict(l=10, r=70, t=45, b=10), height=320,
         )
-        st.plotly_chart(fig_freq, use_container_width=True)
+        chart(fig_freq)
 
 # ── TAB 3: Stationary Distribution ────────────────────────────────────────────
 with tab3:
@@ -184,7 +191,7 @@ with tab3:
 
     # Build sub-matrix for top words
     from collections import Counter as Cnt2
-    wf = Cnt2(text.lower().split())
+    wf = Cnt2(tokenize(text))
     top_k = min(15, len(model.transition_probs))
     top_w = [w for w, _ in wf.most_common(top_k) if w in model.transition_probs]
     n = len(top_w)
@@ -241,7 +248,7 @@ with tab3:
                 yaxis=dict(title="π(state)", gridcolor="rgba(255,255,255,.04)"),
                 margin=dict(l=10, r=10, t=45, b=60), height=300,
             )
-            st.plotly_chart(fig_pi, use_container_width=True)
+            chart(fig_pi)
 
         with col_conv:
             st.markdown('<span class="section-label">CONVERGENCE TABLE (from word 0)</span>',
@@ -258,14 +265,33 @@ with tab3:
                     for _ in range(s - (steps_list[steps_list.index(s)-1] if steps_list.index(s) > 0 else 0)):
                         mat_pow = mat_pow @ P
                     row_dist = init @ mat_pow
-                conv_rows.append({"t": s, **{top_w[i]: round(row_dist[i], 4) for i in range(min(5, n))}})
+                conv_rows.append({"t": str(s), **{top_w[i]: round(row_dist[i], 4) for i in range(min(5, n))}})
 
             import pandas as pd
             df_conv = pd.DataFrame(conv_rows).set_index("t")
             # Add π row
             pi_row = pd.DataFrame([{"t": "π(∞)", **{top_w[i]: round(pi[i], 4) for i in range(min(5, n))}}]).set_index("t")
             df_conv = pd.concat([df_conv, pi_row])
-            st.dataframe(df_conv, use_container_width=True, height=300)
+            st.dataframe(df_conv, width="stretch", height=300)
+
+        # Distribution after t steps, starting fully on word 0: init · Pᵗ
+        T = 40
+        dists = [init]
+        for _ in range(T):
+            dists.append(dists[-1] @ P)
+        dists = np.array(dists)
+        fig_cv = go.Figure()
+        palette = ["#00F5D4", "#A78BFA", "#FF6B9D", "#FBBF24", "#60A5FA"]
+        for i in range(min(5, n)):
+            fig_cv.add_scatter(x=list(range(T + 1)), y=dists[:, i], mode="lines", name=top_w[i],
+                               line=dict(color=palette[i], width=2))
+            fig_cv.add_hline(y=pi[i], line=dict(color=palette[i], dash="dot", width=1), opacity=.6)
+        fig_cv.update_layout(title=f"P(Xₜ = w) converging to π, starting at '{top_w[0]}'",
+                             xaxis_title="Step t", yaxis_title="Probability", height=320,
+                             legend=dict(orientation="h", y=-0.25))
+        chart(fig_cv)
+        st.caption("Solid lines: the distribution after t steps. Dotted lines: the stationary value π. "
+                   "If the chain is periodic the lines keep oscillating instead of settling.")
 
         st.markdown("""
         <div style="background:#111827;border:1px solid rgba(0,245,212,.1);

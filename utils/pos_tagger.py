@@ -6,6 +6,7 @@ Falls back to a comprehensive rule-based tagger if NLTK is unavailable.
 The rule-based tagger uses Penn Treebank tags and covers contractions,
 morphological suffixes, closed-class words, and contextual heuristics.
 """
+import functools
 import re
 
 # ── Penn Treebank tag metadata ────────────────────────────────────────────────
@@ -399,33 +400,40 @@ def pos_tag(sentence: str) -> list[tuple[str, str]]:
     if not tokens:
         tokens = sentence.split()
 
-    # ── Try NLTK ──────────────────────────────────────────────────────────────
-    try:
+    if nltk_ready():
         import nltk
-
-        # Ensure required resources exist
-        needed = [
-            ('tokenizers/punkt_tab',                   'punkt_tab'),
-            ('tokenizers/punkt',                       'punkt'),
-            ('taggers/averaged_perceptron_tagger',     'averaged_perceptron_tagger'),
-        ]
-        for path, pkg in needed:
-            try:
-                nltk.data.find(path)
-            except LookupError:
-                nltk.download(pkg, quiet=True)
-
-        # Use NLTK's word_tokenize if available (handles contractions better)
         try:
-            from nltk.tokenize import word_tokenize
-            tokens = word_tokenize(sentence)
-        except Exception:
+            tokens = nltk.word_tokenize(sentence)
+        except LookupError:
             pass  # keep regex tokens
-
         return nltk.pos_tag(tokens)
 
-    except Exception:
-        pass  # NLTK not available
-
-    # ── Rule-based fallback ───────────────────────────────────────────────────
     return _rule_based_tag(tokens)
+
+
+@functools.lru_cache(maxsize=1)
+def nltk_ready() -> bool:
+    """True if NLTK's perceptron tagger works. Downloads missing data once per process, not per call."""
+    try:
+        import nltk
+    except ImportError:
+        return False
+    # NLTK >= 3.9 renamed the resources to *_tab / *_eng; fetch whichever generation is missing
+    for kind, pkg in (('tokenizers', 'punkt_tab'), ('tokenizers', 'punkt'),
+                      ('taggers', 'averaged_perceptron_tagger_eng'), ('taggers', 'averaged_perceptron_tagger')):
+        try:
+            nltk.data.find(f'{kind}/{pkg}')
+        except LookupError:
+            try:
+                nltk.download(pkg, quiet=True)
+            except Exception:
+                pass  # offline: the probe below decides
+    try:
+        nltk.pos_tag(['ready'])
+        return True
+    except Exception:
+        return False
+
+
+def tagger_name() -> str:
+    return "NLTK averaged perceptron" if nltk_ready() else "Rule-based fallback"

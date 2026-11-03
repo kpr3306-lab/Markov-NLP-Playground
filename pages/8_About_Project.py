@@ -1,8 +1,6 @@
 import streamlit as st
-from utils.style import load_css
 
-st.set_page_config(page_title="About & References · Markov NLP", page_icon="📘", layout="wide")
-st.markdown(load_css(), unsafe_allow_html=True)
+
 
 st.markdown("""
 <div class="hero-box">
@@ -179,27 +177,30 @@ with tab3:
     st.markdown('<span class="section-label">FILE TREE</span>', unsafe_allow_html=True)
     st.code("""
 markov-nlp-playground/
-├── app.py                        ← Home page with module cards
+├── app.py                        ← Router: sidebar navigation + global CSS
 ├── requirements.txt
 ├── data/
 │   ├── default_corpus.txt        ← Default training corpus
 │   └── nlp_training_corpus.txt   ← Larger NLP-focused corpus
+├── assets/logo.svg              ← Sidebar logo
 ├── models/
-│   ├── __init__.py
-│   └── markov_chain.py           ← MarkovChain class (train, generate,
-│                                    sentence_probability, transition_matrix)
+│   └── markov_chain.py           ← n-th order MarkovChain: train, generate (temperature),
+│                                    prob (Laplace), sentence_probability, perplexity
 ├── pages/
-│   ├── 1_Training_Data.py        ← Edit corpus, view word/bigram stats
-│   ├── 2_Text_Generator.py       ← Markov text generation
-│   ├── 3_Next_Word_Prediction.py ← P(w′|w) distribution + charts
-│   ├── 4_Sentence_Probability.py ← P(sentence) breakdown + ranking
+│   ├── 0_Home.py                 ← Live Markov web hero + module cards
+│   ├── 1_Training_Data.py        ← Edit / upload corpus, frequency, bigrams, Zipf
+│   ├── 2_Text_Generator.py       ← n-gram generation + walk replay on the live web
+│   ├── 3_Next_Word_Prediction.py ← Predictive keyboard, entropy, 2-step sunburst
+│   ├── 4_Sentence_Probability.py ← Probability chain, smoothing, perplexity ranking
 │   ├── 5_Transition_Matrix.py    ← Interactive heatmap + row-sum check
-│   ├── 6_Visualizations.py       ← Word graph, state sim, stationary dist
-│   ├── 7_About_Project.py        ← Theory, tech stack, references (this page)
-│   └── 8_POS_Tagger.py           ← Part-of-speech tagging
+│   ├── 6_Visualizations.py       ← Live web, word graph, simulator, stationary π
+│   ├── 7_POS_Tagger.py           ← Part-of-speech tagging
+│   └── 8_About_Project.py        ← Theory, tech stack, references (this page)
+├── tests/test_markov_chain.py    ← Model unit tests
 ├── utils/
-│   ├── __init__.py
-│   ├── style.py                  ← Global CSS (load_css())
+│   ├── state.py                  ← Shared corpus + cached models
+│   ├── style.py                  ← Global CSS, Plotly theme, page helpers
+│   ├── live_graph.py             ← Animated force-directed canvas graph
 │   ├── graph_utils.py            ← Plotly word-transition graph builder
 │   └── pos_tagger.py             ← NLTK + rule-based POS tagger
 └── .streamlit/
